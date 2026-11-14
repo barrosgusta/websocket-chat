@@ -18,13 +18,15 @@ type Connection = "idle" | "connecting" | "connected" | "reconnecting";
 
 export function useChatWebSocket(wsUrl: string) {
   const socketRef = useRef<WebSocket | null>(null);
-  const name = useChatStore((state) => state.user?.name);
-  const [connection, setConnection] = useState<Connection>("idle");
+  const user = useChatStore((state) => state.user);
+  const [session, setSession] = useState<{ user: typeof user; status: Connection }>();
+  const connection = user ? (session?.user === user ? session.status : "connecting") : "idle";
 
   useEffect(() => {
-    if (!name) return;
+    if (!user) return;
+    const { name } = user;
 
-    const { setUser, setError, setUsers, setTypingUsers, addMessage } =
+    const { rejectName, setUsers, setTypingUsers, addMessage } =
       useChatStore.getState();
     let active = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -51,13 +53,11 @@ export function useChatWebSocket(wsUrl: string) {
         switch (data.type) {
           case "NAME_ACCEPTED":
             retryDelay = 1000;
-            setConnection("connected");
-            setError(null);
+            setSession({ user, status: "connected" });
             break;
           case "NAME_REJECTED":
             active = false;
-            setError(data.reason);
-            setUser(null);
+            rejectName(data.reason);
             socket.close();
             break;
           case "USER_LIST":
@@ -77,13 +77,12 @@ export function useChatWebSocket(wsUrl: string) {
         socketRef.current = null;
         setUsers([]);
         setTypingUsers([]);
-        setConnection("reconnecting");
+        setSession({ user, status: "reconnecting" });
         retry = setTimeout(connect, retryDelay);
         retryDelay = Math.min(retryDelay * 2, 8000);
       };
     }
 
-    setConnection("connecting");
     connect();
     return () => {
       active = false;
@@ -93,14 +92,16 @@ export function useChatWebSocket(wsUrl: string) {
       setUsers([]);
       setTypingUsers([]);
     };
-  }, [name, wsUrl]);
+  }, [user, wsUrl]);
 
   function send(msg: Outgoing) {
     const socket = socketRef.current;
     if (connection === "connected" && socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify(msg));
+      return true;
     }
+    return false;
   }
 
-  return { send, connection: name ? connection : "idle" };
+  return { send, connection };
 }

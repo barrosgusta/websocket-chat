@@ -1,36 +1,31 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useChatStore } from "../store/useChatStore";
-import { Input } from "./ui/input";
-import { Button } from "./ui/button";
 
 export default function NameInput() {
   const [name, setName] = useState("");
-  const setUser = useChatStore((s) => s.setUser);
-  const error = useChatStore((s) => s.error);
-  const setError = useChatStore((s) => s.setError);
+  const join = useChatStore((state) => state.join);
+  const error = useChatStore((state) => state.error);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    if (name.trim()) {
-      setUser({ name: name.trim() });
-    }
-  };
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (name.trim()) join(name.trim());
+  }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-2">
-      <label htmlFor="display-name" className="font-bold">Enter your display name</label>
-      <Input
+    <form className="join-form" onSubmit={handleSubmit}>
+      <label htmlFor="display-name">Display name</label>
+      <input
         id="display-name"
+        className="field"
+        placeholder="Enter your name"
         value={name}
-        onChange={(e) => setName(e.target.value)}
+        onChange={(event) => setName(event.target.value)}
         maxLength={20}
+        autoComplete="off"
         required
       />
-      <Button type="submit" variant="outline">
-        Join Chat
-      </Button>
-      {error && <div role="alert" className="text-red-600 text-sm mt-1">{error}</div>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <button type="submit" className="button" disabled={!name.trim()}>Join room</button>
     </form>
   );
 }
