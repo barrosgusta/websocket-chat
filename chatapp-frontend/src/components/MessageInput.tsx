@@ -38,7 +38,7 @@ export default function MessageInput({
   return (
     <form onSubmit={handleSubmit} className="flex gap-2 mt-2">
       <Input
-        // className="flex-1 border rounded px-2 py-1"
+        aria-label="Message"
         value={msg}
         onChange={handleChange}
         placeholder={placeholder || "Type a message…"}

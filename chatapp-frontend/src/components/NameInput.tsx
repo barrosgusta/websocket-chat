@@ -11,16 +11,17 @@ export default function NameInput() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null); // clear any old errors
+    setError(null);
     if (name.trim()) {
-      setUser({ name: name.trim() }); // Triggers ws connect and SET_NAME message
+      setUser({ name: name.trim() });
     }
   };
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-2">
-      <label className="font-bold">Enter your display name</label>
+      <label htmlFor="display-name" className="font-bold">Enter your display name</label>
       <Input
+        id="display-name"
         value={name}
         onChange={(e) => setName(e.target.value)}
         maxLength={20}
@@ -29,7 +30,7 @@ export default function NameInput() {
       <Button type="submit" variant="outline">
         Join Chat
       </Button>
-      {error && <div className="text-red-600 text-sm mt-1">{error}</div>}
+      {error && <div role="alert" className="text-red-600 text-sm mt-1">{error}</div>}
     </form>
   );
 }

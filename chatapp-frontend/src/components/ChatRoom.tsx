@@ -1,4 +1,3 @@
-// src/components/ChatRoom.tsx
 import { useEffect, useRef } from "react";
 import UserList from "./UserList";
 import MessageBubble from "./MessageBubble";
@@ -8,24 +7,20 @@ import { useChatStore } from "../store/useChatStore";
 import { useChatWebSocket } from "../hooks/useChatWebSocket";
 import { ScrollArea } from "./ui/scroll-area";
 
-// Adjust to match your Vite/WebSocket backend config:
 const WS_URL = import.meta.env.VITE_WS_URL || "ws://localhost:8080/ws";
 
 export default function ChatRoom() {
   const messages = useChatStore((s) => s.messages);
   const user = useChatStore((s) => s.user);
 
-  // Set up the WebSocket connection as soon as we have a user
-  console.log("ChatRoom user TESTE:", user);
-  const { send } = useChatWebSocket(WS_URL);
+  const { send, connection } = useChatWebSocket(WS_URL);
 
   // For typing event debouncing:
-  const typingTimeout = useRef<NodeJS.Timeout | null>(null);
+  const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // When a message is sent:
   function handleSend(msg: string) {
     send({ type: "MESSAGE", text: msg });
-    send({ type: "TYPING_STOP" });
   }
 
   // When typing starts:
@@ -43,7 +38,13 @@ export default function ChatRoom() {
     if (typingTimeout.current) clearTimeout(typingTimeout.current);
   }
 
-  // Scroll to bottom on new message (optional polish)
+  useEffect(() => {
+    return () => {
+      if (typingTimeout.current) clearTimeout(typingTimeout.current);
+    };
+  }, [connection]);
+
+  // Scroll to the newest message.
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -57,6 +58,8 @@ export default function ChatRoom() {
       <div hidden={!user} className="mb-2">
         <UserList />
       </div>
+      {connection === "connecting" && <p role="status">Connecting…</p>}
+      {connection === "reconnecting" && <p role="status">Reconnecting…</p>}
       <ScrollArea className="flex-1 overflow-y-auto mb-2 flex flex-col-reverse border rounded-lg">
         <div className="m-3">
           {messages
@@ -77,9 +80,9 @@ export default function ChatRoom() {
         onSend={handleSend}
         onTypingStart={handleTypingStart}
         onTypingStop={handleTypingStop}
-        disabled={!user} // Disable input if no user
+        disabled={connection !== "connected"}
         placeholder={
-          user ? "Type a message..." : "Please enter your name first"
+          user ? "Type a message…" : "Enter a display name to send messages"
         }
       />
     </div>
