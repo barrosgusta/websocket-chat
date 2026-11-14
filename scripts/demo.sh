@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
+install=true
+case "${1:-}" in
+  "") ;;
+  --skip-install) install=false ;;
+  *) echo "Usage: $0 [--skip-install]" >&2; exit 2 ;;
+esac
+
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 build="$(mktemp -d)"
 pids=()
@@ -25,7 +32,11 @@ done
 
 (cd "$root/services/chat-message-service" && go build -o "$build/message-service" .)
 (cd "$root/services/gateway-websocket" && go build -o "$build/gateway" .)
-(cd "$root/chatapp-frontend" && npm ci && VITE_WS_URL=ws://127.0.0.1:8080/ws VITE_CHAT_SERVICE_URL=http://127.0.0.1:8081 npm run build)
+(
+  cd "$root/chatapp-frontend"
+  if "$install"; then npm ci; fi
+  VITE_WS_URL=ws://127.0.0.1:8080/ws VITE_CHAT_SERVICE_URL=http://127.0.0.1:8081 npm run build
+)
 
 CHAT_ALLOWED_ORIGINS=http://127.0.0.1:5173,http://localhost:5173 CHAT_MODE=local LISTEN_ADDR=127.0.0.1:8081 CHAT_HISTORY_FILE="${CHAT_HISTORY_FILE:-$root/.chatapp/history.json}" "$build/message-service" &
 pids+=("$!")

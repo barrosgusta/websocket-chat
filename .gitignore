@@ -6,6 +6,8 @@ chatapp-frontend/.turbo/
 chatapp-frontend/.env.local
 chatapp-frontend/.env.*.local
 chatapp-frontend/.eslintcache
+chatapp-frontend/test-results/
+chatapp-frontend/playwright-report/
 
 # Bun
 chatapp-frontend/bun.lockb
@@ -37,7 +39,6 @@ chatapp-frontend/.vite/
 
 # Terraform
 **/.terraform/
-**/.terraform.lock.hcl
 
 # Helm
 **/charts/*/charts/
