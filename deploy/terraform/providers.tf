@@ -7,7 +7,6 @@ terraform {
   }
 
   backend "s3" {
-    bucket = "chatapp-terraform-state-cc"
     key    = "infra/terraform.tfstate"
     region = "us-east-1"
   }

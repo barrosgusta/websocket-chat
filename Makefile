@@ -1,5 +1,12 @@
+AWS_REGION ?= us-east-1
+ACCOUNT_ID ?=
+EKS_VPC_ID ?=
+CHAT_NAMESPACE ?= default
+ECR_BASE = $(ACCOUNT_ID).dkr.ecr.$(AWS_REGION).amazonaws.com
+
 # Install AWS Load Balancer Controller via Helm
 install-alb-controller:
+	@test -n "$(EKS_VPC_ID)" || { echo "Set EKS_VPC_ID"; exit 1; }
 	helm repo add eks https://aws.github.io/eks-charts
 	helm repo update
 	helm upgrade --install aws-load-balancer-controller eks/aws-load-balancer-controller \
@@ -7,17 +14,15 @@ install-alb-controller:
 	  --set clusterName=chatapp-eks-cluster \
 	  --set serviceAccount.create=false \
 	  --set serviceAccount.name=aws-load-balancer-controller \
-	  --set region=us-east-1 \
-	  --set vpcId=vpc-0f26a809bc43f1785
-AWS_REGION=us-east-1
-ACCOUNT_ID=767397757187
-ECR_BASE=$(ACCOUNT_ID).dkr.ecr.$(AWS_REGION).amazonaws.com
+	  --set region=$(AWS_REGION) \
+	  --set vpcId=$(EKS_VPC_ID)
 
 SERVICES=gateway-websocket chat-message-service
 
 .PHONY: login build tag push helm-deploy create-secrets
 
 login:
+	@test -n "$(ACCOUNT_ID)" || { echo "Set ACCOUNT_ID"; exit 1; }
 	aws ecr get-login-password --region $(AWS_REGION) \
 		| docker login --username AWS --password-stdin $(ECR_BASE)
 
@@ -40,11 +45,12 @@ push: login build tag
 	done
 
 helm-deploy:
+	@test -n "$(ACCOUNT_ID)" || { echo "Set ACCOUNT_ID"; exit 1; }
 	@for service in $(SERVICES); do \
 		echo "📦 Deploying $$service via Helm..."; \
 		helm upgrade --install chatapp-$$service ./deploy/helm/$$service \
-		  --namespace chatapp --create-namespace \
-		  --values ./deploy/helm/$$service/values.yaml; \
+		  --namespace "$(CHAT_NAMESPACE)" --create-namespace \
+		  --set-string "image.repository=$(ECR_BASE)/chatapp-$$service"; \
 	done
 
 create-secrets:
@@ -52,9 +58,6 @@ create-secrets:
 		echo "🔐 Criando secret para $$service..."; \
 		kubectl create secret generic $$service-secrets \
 			--from-env-file=.env \
-			--namespace chatapp \
+			--namespace "$(CHAT_NAMESPACE)" \
 			--dry-run=client -o yaml | kubectl apply -f -; \
 	done
-
-apply-ingress:
-	kubectl apply -f k8s/serviceaccount-chatapp.yaml

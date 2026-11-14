@@ -1,0 +1,78 @@
+name: Deploy to AWS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aws-production
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yaml
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      CHAT_ALLOWED_ORIGINS: ${{ vars.CHAT_ALLOWED_ORIGINS }}
+      VITE_WS_URL: ${{ vars.VITE_WS_URL || secrets.VITE_WS_URL }}
+      VITE_CHAT_SERVICE_URL: ${{ vars.VITE_CHAT_SERVICE_URL || secrets.VITE_CHAT_SERVICE_URL }}
+      EKS_CLUSTER_NAME: ${{ secrets.EKS_CLUSTER_NAME }}
+      S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: chatapp-frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: chatapp-frontend/package-lock.json
+      - name: Build frontend for deployed endpoints
+        working-directory: chatapp-frontend
+        run: |
+          : "${CHAT_ALLOWED_ORIGINS:?Set CHAT_ALLOWED_ORIGINS to the frontend origins}"
+          : "${EKS_CLUSTER_NAME:?Set EKS_CLUSTER_NAME to the target cluster}"
+          : "${S3_BUCKET_NAME:?Set S3_BUCKET_NAME to the frontend bucket}"
+          [[ "$VITE_WS_URL" == wss://* && "$VITE_CHAT_SERVICE_URL" == https://* ]]
+          npm ci
+          npm run build
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Publish backend images
+        env:
+          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          for service in gateway-websocket chat-message-service; do
+            image="$ECR_REGISTRY/chatapp-$service:$GITHUB_SHA"
+            docker build -t "$image" "services/$service"
+            docker push "$image"
+          done
+      - uses: azure/setup-helm@v4
+      - name: Deploy Go services
+        env:
+          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          aws eks update-kubeconfig --region "$AWS_REGION" --name "$EKS_CLUSTER_NAME"
+          for service in gateway-websocket chat-message-service; do
+            helm upgrade --install "$service" "deploy/helm/$service" --namespace default \
+              --set-string "image.repository=$ECR_REGISTRY/chatapp-$service" \
+              --set-string "image.tag=$GITHUB_SHA" \
+              --set-literal "allowedOrigins=$CHAT_ALLOWED_ORIGINS" \
+              --wait --timeout 5m
+          done
+      - name: Publish static site
+        run: aws s3 sync chatapp-frontend/dist "s3://$S3_BUCKET_NAME" --delete

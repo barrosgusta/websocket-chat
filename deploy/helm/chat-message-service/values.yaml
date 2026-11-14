@@ -1,7 +1,8 @@
 replicaCount: 1
+allowedOrigins: ""
 
 image:
-  repository: 767397757187.dkr.ecr.us-east-1.amazonaws.com/chatapp-chat-message-service
+  repository: registry.example.com/chatapp-chat-message-service
   tag: latest
   pullPolicy: Always
 

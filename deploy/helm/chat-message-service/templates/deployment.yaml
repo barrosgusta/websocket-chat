@@ -17,8 +17,17 @@ spec:
         - name: chat-message-service
           image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.allowedOrigins }}
+          env:
+            - name: CHAT_ALLOWED_ORIGINS
+              value: {{ . | quote }}
+          {{- end }}
           envFrom:
             - secretRef:
                 name: {{ .Chart.Name }}-secrets
           ports:
             - containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8081

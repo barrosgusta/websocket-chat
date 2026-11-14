@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  go-race:
+    name: Go race tests
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [gateway-websocket, chat-message-service]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/${{ matrix.service }}/go.mod
+          cache-dependency-path: services/${{ matrix.service }}/go.sum
+      - run: go test -race -timeout=60s ./...
+
+  frontend:
+    name: Frontend clean build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chatapp-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: chatapp-frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: chatapp-frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
