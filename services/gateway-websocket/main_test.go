@@ -1,206 +1,252 @@
-// go
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/stretchr/testify/assert"
 )
 
-// --- Mock SQSProducer ---
-type mockSQSProducer struct {
-	mu      sync.Mutex
-	messages []string
-}
+type recordingProducer chan string
 
-func (m *mockSQSProducer) SendMessage(ctx context.Context, msg string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.messages = append(m.messages, msg)
-	return nil
-}
-
-// --- Helper functions ---
-func startTestServer(hub *Hub) *httptest.Server {
-	r := http.NewServeMux()
-	r.HandleFunc("/ws", wsHandler(hub))
-	r.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	return httptest.NewServer(r)
-}
-
-func wsConnect(t *testing.T, url string) *websocket.Conn {
-	dialer := websocket.DefaultDialer
-	conn, _, err := dialer.Dial(url, nil)
-	if err != nil {
-		t.Fatalf("WebSocket dial failed: %v", err)
+func (p recordingProducer) SendMessage(ctx context.Context, msg string) error {
+	select {
+	case p <- msg:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
+}
+
+func testGateway(t *testing.T, producer recordingProducer) string {
+	t.Helper()
+	server := httptest.NewServer(routes(newHub(), producer, []string{"http://localhost:5173", "https://chat.example.com"}))
+	t.Cleanup(server.Close)
+	resp, err := server.Client().Get(server.URL + "/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("health status = %d", resp.StatusCode)
+	}
+	return "ws" + server.URL[4:] + "/ws"
+}
+
+func dial(t *testing.T, url string) *websocket.Conn {
+	t.Helper()
+	conn, _, err := websocket.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
 	return conn
 }
 
-// --- Tests ---
-
-func TestHealthzEndpoint(t *testing.T) {
-	hub := NewHub()
-	ts := startTestServer(hub)
-	defer ts.Close()
-
-	resp, err := http.Get(ts.URL + "/healthz")
-	assert.NoError(t, err)
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-}
-
-func TestUserRegistrationAndBroadcast(t *testing.T) {
-	hub := NewHub()
-	hub.sqsProducer = &mockSQSProducer{}
-	go hub.Run()
-	ts := startTestServer(hub)
-	defer ts.Close()
-
-	wsURL := "ws" + ts.URL[4:] + "/ws"
-	conn := wsConnect(t, wsURL)
-	defer conn.Close()
-
-	// Set name
-	   setName := map[string]any{"type": "SET_NAME", "name": "alice"}
-	   assert.NoError(t, conn.WriteJSON(setName))
-
-	// Expect NAME_ACCEPTED
-	var resp map[string]any
-	assert.NoError(t, conn.ReadJSON(&resp))
-	t.Logf("Received: %#v", resp)
-	if resp["type"] == nil {
-		t.Fatalf("Expected message with type, got: %#v", resp)
-	}
-	assert.Equal(t, "NAME_ACCEPTED", resp["type"])
-
-	// Expect USER_LIST broadcast
-	assert.NoError(t, conn.ReadJSON(&resp))
-	t.Logf("Received: %#v", resp)
-	if resp["type"] == nil {
-		t.Fatalf("Expected message with type, got: %#v", resp)
-	}
-	assert.Equal(t, "USER_LIST", resp["type"])
-	assert.Contains(t, resp["users"], "alice")
-}
-
-// func TestNameRejected(t *testing.T) {
-// 	hub := NewHub()
-// 	hub.sqsProducer = &mockSQSProducer{}
-// 	go hub.Run()
-// 	ts := startTestServer(hub)
-// 	defer ts.Close()
-
-// 	wsURL := "ws" + ts.URL[4:] + "/ws"
-// 	conn1 := wsConnect(t, wsURL)
-// 	defer conn1.Close()
-// 	conn2 := wsConnect(t, wsURL)
-// 	defer conn2.Close()
-
-// 	// First client sets name
-// 	   conn1.WriteJSON(map[string]any{"type": "SET_NAME", "name": "bob"})
-// 	var resp map[string]any
-// 	conn1.ReadJSON(&resp)
-// 	conn1.ReadJSON(&resp) // USER_LIST
-
-// 	// Second client tries same name
-// 	   conn2.WriteJSON(map[string]any{"type": "SET_NAME", "name": "bob"})
-// 	// Loop to find NAME_REJECTED or fail after a few tries
-// 	for i := 0; i < 5; i++ {
-// 		conn2.ReadJSON(&resp)
-// 		t.Logf("Received: %#v", resp)
-// 		if resp["type"] == "NAME_REJECTED" {
-// 			break
-// 		}
-// 		if i == 4 {
-// 			t.Fatalf("Did not receive NAME_REJECTED after 5 messages, last: %#v", resp)
-// 		}
-// 	}
-// 	assert.Equal(t, "NAME_REJECTED", resp["type"])
-// }
-
-func TestMessageBroadcastAndSQS(t *testing.T) {
-	mockSQS := &mockSQSProducer{}
-	hub := NewHub()
-	hub.sqsProducer = mockSQS
-	go hub.Run()
-	ts := startTestServer(hub)
-	defer ts.Close()
-
-	wsURL := "ws" + ts.URL[4:] + "/ws"
-	conn := wsConnect(t, wsURL)
-	defer conn.Close()
-
-	   conn.WriteJSON(map[string]any{"type": "SET_NAME", "name": "carol"})
-	conn.ReadJSON(&map[string]any{}) // NAME_ACCEPTED
-	conn.ReadJSON(&map[string]any{}) // USER_LIST
-
-	// Send message
-	msgText := "hello world"
-	   conn.WriteJSON(map[string]any{"type": "MESSAGE", "text": msgText})
-
-	// Expect MESSAGE broadcast
-	var resp map[string]any
-	assert.NoError(t, conn.ReadJSON(&resp))
-	t.Logf("Received: %#v", resp)
-	if resp["type"] == nil {
-		t.Fatalf("Expected message with type, got: %#v", resp)
-	}
-	assert.Equal(t, "MESSAGE", resp["type"])
-	msgMap, ok := resp["message"].(map[string]any)
-	if !ok {
-		t.Fatalf("Expected message to be map[string]interface{}, got: %#v", resp["message"])
-	}
-	assert.Equal(t, "carol", msgMap["user"])
-	assert.Equal(t, msgText, msgMap["text"])
-
-	// Wait for SQS goroutine
-	time.Sleep(100 * time.Millisecond)
-	mockSQS.mu.Lock()
-	defer mockSQS.mu.Unlock()
-	assert.Len(t, mockSQS.messages, 1)
-	t.Logf("SQS message: %s", mockSQS.messages[0])
-	var sqsMsg map[string]any
-	assert.NoError(t, json.Unmarshal([]byte(mockSQS.messages[0]), &sqsMsg))
-	t.Logf("Unmarshaled SQS message: %#v", sqsMsg)
-	// Accept both "text" and "Text" keys for robustness
-	if val, ok := sqsMsg["text"]; ok {
-		assert.Equal(t, msgText, val)
-	} else if val, ok := sqsMsg["Text"]; ok {
-		assert.Equal(t, msgText, val)
-	} else {
-		t.Fatalf("SQS message missing 'text' or 'Text' key: %#v", sqsMsg)
+func send(t *testing.T, conn *websocket.Conn, msg IncomingMessage) {
+	t.Helper()
+	conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
+	if err := conn.WriteJSON(msg); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestTypingBroadcast(t *testing.T) {
-	hub := NewHub()
-	hub.sqsProducer = &mockSQSProducer{}
-	go hub.Run()
-	ts := startTestServer(hub)
-	defer ts.Close()
+func readUntil(t *testing.T, conn *websocket.Conn, match func(OutgoingMessage) bool) OutgoingMessage {
+	t.Helper()
+	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	for {
+		var msg OutgoingMessage
+		if err := conn.ReadJSON(&msg); err != nil {
+			t.Fatalf("waiting for WebSocket event: %v", err)
+		}
+		if match(msg) {
+			return msg
+		}
+	}
+}
 
-	wsURL := "ws" + ts.URL[4:] + "/ws"
-	conn := wsConnect(t, wsURL)
-	defer conn.Close()
+func setName(t *testing.T, conn *websocket.Conn, name string) {
+	t.Helper()
+	send(t, conn, IncomingMessage{Type: "SET_NAME", Name: name})
+	readUntil(t, conn, func(msg OutgoingMessage) bool { return msg.Type == "NAME_ACCEPTED" })
+}
 
-	conn.WriteJSON(map[string]any{"type": "SET_NAME", "name": "dave"})
-	conn.ReadJSON(&map[string]any{}) // NAME_ACCEPTED
-	conn.ReadJSON(&map[string]any{}) // USER_LIST
+func waitForUsers(t *testing.T, conn *websocket.Conn, users ...string) {
+	t.Helper()
+	readUntil(t, conn, func(msg OutgoingMessage) bool {
+		return msg.Type == "USER_LIST" && reflect.DeepEqual(msg.Users, users)
+	})
+}
 
-	// Send TYPING_START
-	conn.WriteJSON(map[string]any{"type": "TYPING_START"})
-	var resp map[string]any
-	assert.NoError(t, conn.ReadJSON(&resp))
-	assert.Equal(t, "TYPING", resp["type"])
-	t.Logf("Typing users after start: %#v", resp["typing"])
-	assert.Contains(t, resp["typing"], "dave")
+func TestMessagingPresenceAndReconnect(t *testing.T) {
+	published := make(recordingProducer, 4)
+	url := testGateway(t, published)
+	alice, bob := dial(t, url), dial(t, url)
+
+	setName(t, alice, "Alice")
+	waitForUsers(t, alice, "Alice")
+	setName(t, bob, "Bob")
+	waitForUsers(t, bob, "Alice", "Bob")
+	waitForUsers(t, alice, "Alice", "Bob")
+
+	send(t, bob, IncomingMessage{Type: "TYPING_START"})
+	readUntil(t, alice, func(msg OutgoingMessage) bool {
+		return msg.Type == "TYPING" && reflect.DeepEqual(msg.Typing, []string{"Bob"})
+	})
+
+	for _, exchange := range []struct {
+		sender *websocket.Conn
+		user   string
+		text   string
+	}{
+		{alice, "Alice", "Hello, Bob"},
+		{bob, "Bob", "Hello, Alice"},
+	} {
+		send(t, exchange.sender, IncomingMessage{Type: "MESSAGE", Text: exchange.text})
+		var broadcast *ChatMessage
+		for _, client := range []*websocket.Conn{alice, bob} {
+			msg := readUntil(t, client, func(msg OutgoingMessage) bool { return msg.Type == "MESSAGE" })
+			if msg.Message == nil || msg.Message.ID == "" || msg.Message.User != exchange.user || msg.Message.Text != exchange.text {
+				t.Fatalf("wrong broadcast: %+v", msg.Message)
+			}
+			if broadcast != nil && *broadcast != *msg.Message {
+				t.Fatal("clients received different messages")
+			}
+			broadcast = msg.Message
+		}
+		select {
+		case raw := <-published:
+			var stored ChatMessage
+			if err := json.Unmarshal([]byte(raw), &stored); err != nil || stored != *broadcast {
+				t.Fatalf("published %q, want %+v (decode error: %v)", raw, broadcast, err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("message was never published")
+		}
+	}
+
+	bob.Close()
+	waitForUsers(t, alice, "Alice")
+	readUntil(t, alice, func(msg OutgoingMessage) bool {
+		return msg.Type == "TYPING" && len(msg.Typing) == 0
+	})
+	bob = dial(t, url)
+	setName(t, bob, "Bob")
+	waitForUsers(t, alice, "Alice", "Bob")
+
+	duplicate := dial(t, url)
+	send(t, duplicate, IncomingMessage{Type: "SET_NAME", Name: " Bob "})
+	rejected := readUntil(t, duplicate, func(msg OutgoingMessage) bool { return msg.Type == "NAME_REJECTED" })
+	if rejected.Reason != "Name taken" {
+		t.Fatalf("unexpected rejection: %s", rejected.Reason)
+	}
+}
+
+func TestConcurrentChurnAndBroadcast(t *testing.T) {
+	hub := newHub()
+	var group sync.WaitGroup
+	for n := range 12 {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			for i := range 40 {
+				c := newClient()
+				hub.register(c)
+				hub.setName(c, fmt.Sprintf("Client-%d-%d", n, i))
+				hub.setTyping(c, true)
+				hub.message(c, "Test")
+				hub.unregister(c)
+				hub.unregister(c)
+			}
+		}()
+	}
+	group.Wait()
+
+	if len(hub.clients)+len(hub.names)+len(hub.typing) != 0 {
+		t.Fatal("membership or typing leaked after disconnect")
+	}
+}
+
+func TestSlowClientEvictionUpdatesPresence(t *testing.T) {
+	hub := newHub()
+	slow, fast := newClient(), newClient()
+	hub.register(slow)
+	hub.setName(slow, "Slow")
+	hub.setTyping(slow, true)
+	hub.register(fast)
+	hub.setName(fast, "Fast")
+	for len(fast.send) > 0 {
+		<-fast.send
+	}
+	for len(slow.send) < cap(slow.send) {
+		slow.send <- OutgoingMessage{}
+	}
+
+	hub.message(fast, "Still here")
+	select {
+	case <-slow.done:
+	default:
+		t.Fatal("slow client was not disconnected")
+	}
+	hub.unregister(slow)
+	if len(fast.send) != 3 {
+		t.Fatalf("got %d events, want message, users and typing", len(fast.send))
+	}
+	msg, users, typing := <-fast.send, <-fast.send, <-fast.send
+	if msg.Type != "MESSAGE" || users.Type != "USER_LIST" || !reflect.DeepEqual(users.Users, []string{"Fast"}) ||
+		typing.Type != "TYPING" || len(typing.Typing) != 0 {
+		t.Fatalf("unexpected fast client events: %+v, %+v, %+v", msg, users, typing)
+	}
+
+	reconnected := newClient()
+	hub.register(reconnected)
+	hub.setName(reconnected, "Slow")
+	select {
+	case event := <-reconnected.send:
+		if event.Type != "NAME_ACCEPTED" {
+			t.Fatalf("expected name to become available, got %+v", event)
+		}
+	default:
+		t.Fatal("no result for name registration")
+	}
+}
+
+func TestOriginPolicy(t *testing.T) {
+	url := testGateway(t, make(recordingProducer, 1))
+	for _, tc := range []struct {
+		name   string
+		origin string
+		status int
+	}{
+		{"local", "http://localhost:5173", http.StatusSwitchingProtocols},
+		{"deployed", "https://chat.example.com", http.StatusSwitchingProtocols},
+		{"CLI", "", http.StatusSwitchingProtocols},
+		{"untrusted", "https://untrusted.example", http.StatusForbidden},
+		{"opaque", "null", http.StatusForbidden},
+		{"lookalike", "https://chat.example.com.untrusted.example", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			header := make(http.Header)
+			if tc.origin != "" {
+				header.Set("Origin", tc.origin)
+			}
+			conn, resp, err := websocket.DefaultDialer.Dial(url, header)
+			if conn != nil {
+				defer conn.Close()
+			}
+			if resp != nil {
+				defer resp.Body.Close()
+			}
+			if resp == nil || resp.StatusCode != tc.status {
+				t.Fatalf("got response %+v and error %v, want %d", resp, err, tc.status)
+			}
+		})
+	}
 }

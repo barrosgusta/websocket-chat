@@ -5,221 +5,158 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/barrosgusta/chatapp/services/gateway-websocket/sqs"
-	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
 )
 
-type Client struct {
-	conn *websocket.Conn
-	name string
-	send chan OutgoingMessage
-}
+const (
+	writeWait = 5 * time.Second
+	pongWait  = 60 * time.Second
+	pingEvery = 45 * time.Second
+)
 
-type Hub struct {
-	clients   map[*Client]struct{}
-	names     map[string]*Client
-	typing    map[string]bool
-	mu        sync.Mutex
-	register   chan *Client
-	unregister chan *Client
-	sqsProducer sqs.Producer
-}
-
-func NewHub() *Hub {
-	return &Hub{
-		clients:    make(map[*Client]struct{}),
-		names:      make(map[string]*Client),
-		typing:     make(map[string]bool),
-		register:   make(chan *Client),
-		unregister: make(chan *Client),
+func routes(hub *Hub, producer sqs.Producer, origins []string) http.Handler {
+	upgrader := websocket.Upgrader{
+		HandshakeTimeout: writeWait,
+		CheckOrigin: func(r *http.Request) bool {
+			values := r.Header.Values("Origin")
+			return len(values) == 0 || (len(values) == 1 && slices.Contains(origins, values[0]))
+		},
 	}
-}
-
-func (h *Hub) Run() {
-	for {
-		select {
-		case client := <-h.register:
-			h.clients[client] = struct{}{}
-		case client := <-h.unregister:
-			if _, ok := h.clients[client]; ok {
-				delete(h.clients, client)
-				h.mu.Lock()
-				if client.name != "" {
-					delete(h.names, client.name)
-					delete(h.typing, client.name)
-				}
-				h.mu.Unlock()
-				h.broadcastUserList()
-				h.broadcastTyping()
-				close(client.send)
-			}
-		}
-	}
-}
-
-func (h *Hub) broadcastUserList() {
-	users := make([]string, 0)
-	h.mu.Lock()
-	for name := range h.names {
-		users = append(users, name)
-	}
-	h.mu.Unlock()
-	msg := OutgoingMessage{Type: "USER_LIST", Users: users}
-	for c := range h.clients {
-		c.send <- msg
-	}
-}
-
-func (h *Hub) broadcastTyping() {
-	h.mu.Lock()
-	typingUsers := make([]string, 0)
-	for name, isTyping := range h.typing {
-		if isTyping {
-			typingUsers = append(typingUsers, name)
-		}
-	}
-	h.mu.Unlock()
-	msg := OutgoingMessage{Type: "TYPING", Typing: typingUsers}
-	for c := range h.clients {
-		c.send <- msg
-	}
-}
-
-func (h *Hub) broadcastMessage(msg *ChatMessage) {
-	out := OutgoingMessage{Type: "MESSAGE", Message: msg}
-	for c := range h.clients {
-		c.send <- out
-	}
-}
-
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true }, // Dev only!
-}
-
-func wsHandler(hub *Hub) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /ws", func(w http.ResponseWriter, r *http.Request) {
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
-				log.Printf("WebSocket upgrade failed: %v", err)
-				return
+			return // The upgrader wrote the HTTP error.
 		}
-
-		client := &Client{conn: conn, send: make(chan OutgoingMessage, 8)}
-		hub.register <- client
-
-		go writePump(client)
-		readPump(hub, client)
-	}
+		client := newClient()
+		hub.register(client)
+		go writePump(hub, client, conn)
+		readPump(hub, client, conn, producer)
+	})
+	return mux
 }
 
-func writePump(c *Client) {
-	for msg := range c.send {
-		c.conn.WriteJSON(msg)
-	}
-	c.conn.Close()
-}
-
-func readPump(hub *Hub, c *Client) {
-	defer func() {
-		hub.unregister <- c
-		c.conn.Close()
-	}()
+func writePump(hub *Hub, c *Client, conn *websocket.Conn) {
+	defer hub.unregister(c)
+	defer conn.Close()
+	ticker := time.NewTicker(pingEvery)
+	defer ticker.Stop()
 
 	for {
-			var rawMsg json.RawMessage
-			err := c.conn.ReadJSON(&rawMsg)
-			if err != nil {
-					break
-			}
-			log.Printf("Raw incoming: %s", string(rawMsg))
-
-			var in IncomingMessage
-			if err := json.Unmarshal(rawMsg, &in); err != nil {
-					log.Printf("Failed to unmarshal incoming message: %v", err)
-					continue
-			}
-			switch in.Type {
-			   case "SET_NAME":
-				   name := strings.TrimSpace(in.Name)
-				   hub.mu.Lock()
-				   if _, exists := hub.names[name]; name == "" || exists {
-					   c.send <- OutgoingMessage{Type: "NAME_REJECTED", Reason: "Name taken"}
-					   hub.mu.Unlock()
-					   // Close the connection after sending NAME_REJECTED
-					   return
-				   } else {
-					   c.name = name
-					   hub.names[name] = c
-					   c.send <- OutgoingMessage{Type: "NAME_ACCEPTED"}
-					   hub.mu.Unlock()
-					   hub.broadcastUserList()
-				   }
-				case "MESSAGE":
-					if c.name == "" {
-						continue
-					}
-					chatMsg := &ChatMessage{
-						// Unique ID for the message
-						ID:        time.Now().Format("20060102150405.000") + "-" + c.name,
-						User:      c.name,
-						Text:      in.Text,
-						Timestamp: time.Now().Format(time.RFC3339),
-					}
-					hub.broadcastMessage(chatMsg)
-					
-					// Send to SQS
-					log.Printf("Sending chat message to SQS: %s", chatMsg.Text)
-					msgBytes, err := json.Marshal(chatMsg)
-					if err != nil {
-						log.Printf("Failed to marshal chat message: %v", err)
-						break
-					}
-					go func(data string) {
-						err := hub.sqsProducer.SendMessage(context.Background(), data)
-						if err != nil {
-							log.Printf("Failed to send message to SQS: %v", err)
-						} else {
-							log.Printf("Chat message sent to SQS")
-						}
-					}(string(msgBytes))
-				case "TYPING_START":
-					if c.name == "" {
-						continue
-					}
-					hub.mu.Lock()
-					hub.typing[c.name] = true
-					hub.mu.Unlock()
-					hub.broadcastTyping()
-				case "TYPING_STOP":
-					if c.name == "" {
-						continue
-					}
-					hub.mu.Lock()
-					hub.typing[c.name] = false
-					hub.mu.Unlock()
-					hub.broadcastTyping()
+		// Give removal priority over any queued writes.
+		select {
+		case <-c.done:
+			return
+		default:
 		}
+		select {
+		case <-c.done:
+			return
+		case msg := <-c.send:
+			if err := conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
+				return
+			}
+			if err := conn.WriteJSON(msg); err != nil {
+				return
+			}
+		case <-ticker.C:
+			if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeWait)); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func readPump(hub *Hub, c *Client, conn *websocket.Conn, producer sqs.Producer) {
+	defer hub.unregister(c)
+	defer conn.Close()
+	conn.SetReadLimit(4096)
+	if err := conn.SetReadDeadline(time.Now().Add(pongWait)); err != nil {
+		return
+	}
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(pongWait))
+	})
+
+	for {
+		var in IncomingMessage
+		if err := conn.ReadJSON(&in); err != nil {
+			return
+		}
+		switch in.Type {
+		case "SET_NAME":
+			hub.setName(c, in.Name)
+		case "MESSAGE":
+			if msg := hub.message(c, in.Text); msg != nil {
+				publish(producer, msg)
+			}
+		case "TYPING_START":
+			hub.setTyping(c, true)
+		case "TYPING_STOP":
+			hub.setTyping(c, false)
+		}
+	}
+}
+
+func publish(producer sqs.Producer, msg *ChatMessage) {
+	body, err := json.Marshal(msg)
+	if err != nil {
+		log.Printf("encode message %s: %v", msg.ID, err)
+		return
+	}
+	// Bound work per connection. A slow storage request pauses only this sender.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := producer.SendMessage(ctx, string(body)); err != nil {
+		log.Printf("publish message %s: %v", msg.ID, err)
 	}
 }
 
 func main() {
-	ctx := context.Background()
-	sqsProducer := sqs.NewSQSProducer(ctx)
-	hub := NewHub()
-	hub.sqsProducer = sqsProducer
-	go hub.Run()
+	mode := os.Getenv("CHAT_MODE")
+	addr := os.Getenv("LISTEN_ADDR")
+	var producer sqs.Producer
 
-	r := chi.NewRouter()
-	r.Get("/ws", wsHandler(hub))
-	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
+	allowed := os.Getenv("CHAT_ALLOWED_ORIGINS")
+	switch mode {
+	case "local":
+		if addr == "" {
+			addr = "127.0.0.1:8080"
+		}
+		if allowed == "" {
+			allowed = "http://localhost:5173,http://127.0.0.1:5173"
+		}
+		producer = newLocalProducer()
+	case "", "aws":
+		if addr == "" {
+			addr = ":8080"
+		}
+		producer = sqs.NewSQSProducer(context.Background())
+	default:
+		log.Fatalf("invalid CHAT_MODE %q (expected local or aws)", mode)
+	}
 
-	log.Println("Listening on 0.0.0.0:8080")
-	http.ListenAndServe("0.0.0.0:8080", r)
+	var origins []string
+	for _, origin := range strings.Split(allowed, ",") {
+		origin = strings.TrimSpace(origin)
+		if strings.HasPrefix(origin, "https://") || strings.HasPrefix(origin, "http://") {
+			origins = append(origins, origin)
+		}
+	}
+	if len(origins) == 0 {
+		log.Fatal("CHAT_ALLOWED_ORIGINS must list at least one browser origin")
+	}
+
+	server := &http.Server{Addr: addr, Handler: routes(newHub(), producer, origins), ReadHeaderTimeout: writeWait}
+	log.Printf("WebSocket gateway listening on %s", addr)
+	log.Fatal(server.ListenAndServe())
 }

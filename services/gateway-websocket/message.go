@@ -7,11 +7,11 @@ type IncomingMessage struct {
 }
 
 type OutgoingMessage struct {
-	Type      string      `json:"type"`
-	Message   *ChatMessage `json:"message,omitempty"`
-	Users     []string    `json:"users,omitempty"`
-	Reason    string      `json:"reason,omitempty"`
-	Typing    []string    `json:"typing,omitempty"`
+	Type    string       `json:"type"`
+	Message *ChatMessage `json:"message,omitempty"`
+	Users   []string     `json:"users,omitempty"`
+	Reason  string       `json:"reason,omitempty"`
+	Typing  []string     `json:"typing,omitempty"`
 }
 
 type ChatMessage struct {

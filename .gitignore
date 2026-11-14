@@ -70,3 +70,6 @@ chatapp-frontend/.vite/
 
 # Local Netlify folder
 .netlify
+
+# Local demo history
+.chatapp/
