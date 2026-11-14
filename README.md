@@ -4,9 +4,11 @@ A single-room chat with a React client and two Go services. The WebSocket gatewa
 
 ![Alice's chat window shows an exchange with Bob and both names in the online list](docs/chatapp-demo.png)
 
+[Compact layout in dark mode](docs/chatapp-mobile.png)
+
 ## Run locally
 
-Use Go 1.24.3 or newer, Node.js 24 with npm, Bash, and curl. From the repository root, run:
+Use Go 1.27.4 or newer, Node.js 26.13.1 LTS with npm, Bash, and curl. From the repository root, run:
 
 ```sh
 ./scripts/demo.sh
@@ -25,7 +27,7 @@ docker compose up --build -d
 
 1. Open two tabs and join as **Alice** and **Bob**. Each tab shows both names. Trying **Bob** in a third tab shows “Name taken.”
 2. Send “Hello, Bob” from Alice. Start typing a reply as Bob and check that Alice sees the typing indicator. Send the reply and check that it appears for Alice and the indicator clears.
-3. Close Bob's tab and watch his name disappear from Alice's list. Reopen the tab, join as Bob again, and send another message. To see automatic reconnection, leave the tabs open, stop the demo, and start it again. The tabs show “Reconnecting…” until the gateway returns.
+3. Select **Leave room** in Bob's tab and watch his name disappear from Alice's list. Join as Bob again and send another message. To see automatic reconnection, leave the tabs open, stop the demo, and start it again. The tabs show “Reconnecting…” until the gateway returns.
 4. Open a fresh tab to see saved messages before joining. Restart the demo and check that they still appear. You can also inspect the API with `curl -fsS http://127.0.0.1:8081/history`.
 
 Local history keeps up to 50 messages in `.chatapp/history.json`. Set `CHAT_HISTORY_FILE` to an absolute path to use a separate file. Compose stores the file in the `chat-history` volume, which persists across `docker compose down` and `up`.
@@ -54,7 +56,8 @@ See [deployment architecture and configuration](docs/deployment.md) for EKS, TLS
 ```sh
 (cd services/gateway-websocket && go test -race -count=30 ./...)
 (cd services/chat-message-service && go test -race -count=10 ./...)
-(cd chatapp-frontend && npm ci && npm run build)
+(cd chatapp-frontend && npm ci && npm run lint && npm run build)
+(cd chatapp-frontend && npx playwright install chromium && npm run test:e2e)
 ```
 
-The gateway tests exercise concurrent joins, fan-out and disconnects, slow-client eviction, duplicate names, rejoining, and origin checks. Message-service tests cover concurrent file writes, duplicate IDs, retention, and reopening the file. The browser walkthrough exercises the production React build against both Go services. See [validation notes](docs/validation.md) for the baseline and the checks run.
+The gateway tests exercise concurrent joins, fan-out and disconnects, slow-client eviction, duplicate names, rejoining, and origin checks. Message-service tests cover concurrent file writes, duplicate IDs, retention, and reopening the file. The Chromium test starts the production React build and both Go services on ports 5173, 8080, and 8081. It exercises two browser sessions and uses a temporary history file. See [validation notes](docs/validation.md) for the baseline and the checks run.
