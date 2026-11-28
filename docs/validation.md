@@ -53,4 +53,10 @@ go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 - Both Go services cross-compiled to statically linked Linux arm64 and amd64 binaries.
 - Terraform initialized from the lockfile with its remote backend disabled and validated locally. Both Helm charts linted and rendered with a placeholder origin. The Kubernetes provider still accepts the existing service-account resource type and emits a deprecation warning.
 
-AWS state, deployment, hosted GitHub Actions, and container execution are outside these checks. The local workflow includes both Go race jobs and the Chromium test. GitHub branch protection is unset.
+## Pull request verification
+
+GitHub Actions passed both Go race jobs and the frontend lint, production build, and two-client Chromium scenario on Ubuntu. A separate job built both Docker images, sent a WebSocket message through the containerized gateway, checked it in HTTP history, recreated both containers with the same volume, and found the saved message again.
+
+A local integration check also ran both Go binaries with `CHAT_MODE=aws` against Moto's SQS and DynamoDB endpoints using synthetic credentials. The gateway enqueued a message before the consumer started. The consumer stored it under the Terraform table's `Id` key and acknowledged the queue message. Redelivering the same ID left one database row. After restarting the service, the history endpoint returned the same record.
+
+Live AWS IAM, EKS, DNS/TLS and deployed endpoints still require a configured AWS staging environment.
