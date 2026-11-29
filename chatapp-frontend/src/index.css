@@ -5,7 +5,7 @@
   font-family: "Geist Variable", system-ui, sans-serif;
   font-synthesis: none;
   --canvas: #ebedf3;
-  --ambient: #ddd8f8;
+  --ambient: #d9e7fa;
   --surface: #fff;
   --sidebar: #f6f6fa;
   --soft: #eeeff5;
@@ -14,27 +14,27 @@
   --muted: #606378;
   --line: #e0e1eb;
   --edge: #d0d2df;
-  --accent: #5945b3;
-  --accent-soft: #ece8fb;
-  --action: #5844b4;
+  --accent: #2458ad;
+  --accent-soft: #e8f1fe;
+  --action: #2356ab;
   --action-ink: #fff;
   --online: #237553;
   --error: #a4283d;
-  --avatar-ink: #5541a5;
-  --avatar-bg: #ebe4fb;
+  --avatar-ink: #254f8e;
+  --avatar-bg: #dcecff;
   --rose-ink: #913a59;
   --rose-bg: #f7e5ed;
   --teal-ink: #1f6b67;
   --teal-bg: #e1f1ef;
   --gold-ink: #805619;
   --gold-bg: #f6ebd9;
-  --shadow: 0 28px 76px -42px rgb(51 46 88 / 45%);
+  --shadow: 0 28px 76px -42px rgb(38 59 88 / 45%);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --canvas: #101117;
-    --ambient: #24203a;
+    --ambient: #18283f;
     --surface: #191a23;
     --sidebar: #15161e;
     --soft: #222430;
@@ -43,14 +43,14 @@
     --muted: #a3a5ba;
     --line: #2c2e3b;
     --edge: #3c3e51;
-    --accent: #c2b5ff;
-    --accent-soft: #2b2545;
-    --action: #b9a9fa;
-    --action-ink: #211740;
+    --accent: #a5c8fb;
+    --accent-soft: #23364f;
+    --action: #95bef9;
+    --action-ink: #142842;
     --online: #88d5ad;
     --error: #ffa4b0;
-    --avatar-ink: #c8b5ff;
-    --avatar-bg: #362a4d;
+    --avatar-ink: #b1d1ff;
+    --avatar-bg: #253c58;
     --rose-ink: #f6adc5;
     --rose-bg: #462a39;
     --teal-ink: #93dad5;
