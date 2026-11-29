@@ -39,6 +39,12 @@ chatapp-frontend/.vite/
 
 # Terraform
 **/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+!*.tfvars.example
 
 # Helm
 **/charts/*/charts/
