@@ -4,7 +4,7 @@ Terraform describes ECR repositories, an EKS cluster and its networking, an SQS 
 
 The gateway fans out live events in memory, then sends the message to SQS. The message service polls the queue, upserts to DynamoDB by message ID, and deletes the queue entry after the write. Standard SQS can redeliver messages. Reusing the same ID lets duplicate deliveries overwrite the same item. The history API scans up to 50 items in DynamoDB. The scan provides a limited snapshot without a newest-first guarantee. The browser sorts the records it receives by timestamp.
 
-Keep a single gateway replica for shared presence and live messages. Horizontal scaling would need shared fan-out and presence coordination in addition to SQS. On reconnect the client rejoins with its previous display name and resumes live delivery. A page reload fetches saved history.
+Keep a single gateway replica for shared presence and live messages. Horizontal scaling would need shared fan-out and presence coordination in addition to SQS. On reconnect the client rejoins with its previous display name, receives up to 50 recent messages from the running gateway, and refreshes saved history. The browser merges both sources by message ID. Gateway replay resets on process restart, so catch-up across a restart is limited to what the history endpoint returns.
 
 ## Configure a deployment
 

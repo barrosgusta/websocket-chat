@@ -14,6 +14,8 @@ type Client struct {
 	done chan struct{}
 }
 
+const replayLimit = 50
+
 func newClient() *Client {
 	return &Client{send: make(chan OutgoingMessage, 32), done: make(chan struct{})}
 }
@@ -25,6 +27,7 @@ type Hub struct {
 	clients map[*Client]string
 	names   map[string]struct{}
 	typing  map[string]struct{}
+	history []ChatMessage
 }
 
 func newHub() *Hub {
@@ -63,7 +66,7 @@ func (h *Hub) removeLocked(c *Client) bool {
 	return name != ""
 }
 
-func (h *Hub) setName(c *Client, name string) {
+func (h *Hub) setName(c *Client, name string, resume bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	current, connected := h.clients[c]
@@ -94,6 +97,11 @@ func (h *Hub) setName(c *Client, name string) {
 	h.clients[c] = name
 	h.names[name] = struct{}{}
 	h.enqueueLocked(c, OutgoingMessage{Type: "NAME_ACCEPTED"})
+	// Queue the snapshot under the same lock as live messages so there is no
+	// gap between replay and resuming the broadcast.
+	if current == "" && resume && len(h.history) > 0 {
+		h.enqueueLocked(c, OutgoingMessage{Type: "HISTORY", History: slices.Clone(h.history)})
+	}
 	h.publishPresenceLocked()
 }
 
@@ -110,6 +118,11 @@ func (h *Hub) message(c *Client, text string) *ChatMessage {
 		ID: rand.Text(), User: name, Text: text,
 		Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
 	}
+	if len(h.history) == replayLimit {
+		copy(h.history, h.history[1:])
+		h.history = h.history[:replayLimit-1]
+	}
+	h.history = append(h.history, *msg)
 	if h.broadcastLocked(OutgoingMessage{Type: "MESSAGE", Message: msg}) {
 		h.publishPresenceLocked()
 	}

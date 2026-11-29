@@ -21,6 +21,21 @@ test("two sessions exchange messages, reconnect, and load saved history", async 
   const alice = await browser.newPage({ colorScheme: "light" });
   const bob = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const visitor = await browser.newPage();
+  const reconnect = Promise.withResolvers<void>();
+  let opened = false;
+
+  await bob.routeWebSocket("**/ws", async (socket) => {
+    const isReconnect = opened;
+    if (isReconnect) await reconnect.promise;
+    opened = true;
+    const upstream = socket.connectToServer();
+    if (isReconnect) {
+      upstream.onMessage((message) => {
+        // Simulate a fresh gateway with no replay buffer to exercise saved history.
+        if (JSON.parse(message.toString()).type !== "HISTORY") socket.send(message);
+      });
+    }
+  });
 
   await bob.addInitScript(() => {
     const BrowserWebSocket = window.WebSocket;
@@ -62,7 +77,21 @@ test("two sessions exchange messages, reconnect, and load saved history", async 
     await bob.evaluate(() => window.dispatchEvent(new Event("test:disconnect")));
     await expect(composer(bob)).toBeDisabled();
     await expect(online(alice, "Bob")).toBeHidden();
+
+    const missed = "Alice sent this while Bob was offline." + suffix;
+    await send(alice, missed);
+    await expect.poll(async () => {
+      const response = await request.get(historyUrl);
+      const messages: { text: string }[] = await response.json();
+      return messages.some(({ text }) => text === missed);
+    }).toBe(true);
+    await expect(bob.getByText(missed, { exact: true })).toHaveCount(0);
+    reconnect.resolve();
     await expect(online(alice, "Bob")).toBeVisible();
+    const transcript = bob.getByRole("log", { name: "Messages" });
+    await expect(transcript.getByText(missed, { exact: true })).toHaveCount(1);
+    await expect(transcript.getByText(first, { exact: true })).toHaveCount(1);
+    await expect(transcript.getByText(second, { exact: true })).toHaveCount(1);
 
     const third = "Back online after reconnect." + suffix;
     await send(bob, third);
@@ -75,13 +104,14 @@ test("two sessions exchange messages, reconnect, and load saved history", async 
     await expect.poll(async () => {
       const response = await request.get(historyUrl);
       const messages: { text: string }[] = await response.json();
-      return messages.map(({ text }) => text).filter((text) => [first, second, third].includes(text));
-    }).toEqual([first, second, third]);
+      return messages.map(({ text }) => text).filter((text) => [first, second, missed, third].includes(text));
+    }).toEqual([first, second, missed, third]);
     await visitor.reload();
     await expect(visitor.getByText(third, { exact: true })).toBeVisible();
 
     expect(await bob.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   } finally {
+    reconnect.resolve();
     await visitor.close();
     await bob.close();
     await alice.close();

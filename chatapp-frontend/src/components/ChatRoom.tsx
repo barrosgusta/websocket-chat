@@ -7,6 +7,7 @@ import NameInput from "./NameInput";
 import TypingIndicator from "./TypingIndicator";
 import { useChatStore } from "../store/useChatStore";
 import { useChatWebSocket } from "../hooks/useChatWebSocket";
+import { useChatHistory } from "../hooks/useChatHistory";
 
 const WS_URL = import.meta.env.VITE_WS_URL || "ws://localhost:8080/ws";
 const connectionLabel = {
@@ -16,15 +17,12 @@ const connectionLabel = {
   reconnecting: "Reconnecting…",
 };
 
-export default function ChatRoom({
-  historyStatus,
-}: {
-  historyStatus: "loading" | "ready" | "unavailable";
-}) {
+export default function ChatRoom() {
   const messages = useChatStore((state) => state.messages);
   const user = useChatStore((state) => state.user);
   const leave = useChatStore((state) => state.leave);
-  const { send, connection } = useChatWebSocket(WS_URL);
+  const { historyStatus, refreshHistory } = useChatHistory();
+  const { send, connection } = useChatWebSocket(WS_URL, refreshHistory);
   const typingTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const transcript = useRef<HTMLDivElement>(null);
 
