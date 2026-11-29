@@ -1,4 +1,4 @@
-# ChatApp
+# Relay Chat
 
 A real-time chat built with Go, WebSockets, and React. Two browser sessions share messages, typing indicators, and presence. A second Go service keeps the conversation available after a restart. The local demo runs without an AWS account.
 

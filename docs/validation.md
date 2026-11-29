@@ -1,8 +1,8 @@
 # Validation
 
-## Original implementation at `242c38a`
+## Original implementation at `365c1a0`
 
-These results describe the implementation before the rebuild in [PR #1](https://github.com/barrosgusta/chatapp/pull/1).
+These results describe the [original implementation](https://github.com/barrosgusta/websocket-chat/commit/365c1a0f3b94345d1e0779da077a619600532c5f) before the portfolio rebuild.
 
 | Check | Result |
 | --- | --- |
@@ -11,7 +11,7 @@ These results describe the implementation before the rebuild in [PR #1](https://
 | Frontend `npm ci` | Failed with `EUSAGE`. The lockfile lacked platform packages for SWC, Tailwind, esbuild, Lightning CSS, and Rollup. |
 | Frontend `npm install && npm run build` | Passed after npm repaired the local lockfile. |
 | WebSocket upgrade with `Origin: https://untrusted.example` | The locally started baseline returned HTTP 101. |
-| `git show 242c38a:.github/workflows/ci-cd.yaml` | The PR trigger could reach AWS credential setup, image pushes, S3 sync, Terraform init and plan, and the Helm job. Terraform apply alone had a push-to-main guard. Verified by workflow inspection. |
+| `git show 365c1a0:.github/workflows/ci-cd.yaml` | The PR trigger could reach AWS credential setup, image pushes, S3 sync, Terraform init and plan, and the Helm job. Terraform apply alone had a push-to-main guard. Verified by workflow inspection. |
 
 ## Feature branch
 

@@ -6,7 +6,7 @@ export default function App() {
     <main className="workspace">
       <header className="workspace-header">
         <div className="brand-icon"><MessagesSquare size={21} aria-hidden="true" /></div>
-        <h1>ChatApp</h1>
+        <h1>Relay Chat</h1>
       </header>
       <ChatRoom />
     </main>

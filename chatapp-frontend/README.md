@@ -1,4 +1,4 @@
-# ChatApp frontend
+# Relay Chat frontend
 
 The React client shows live messages, online users, typing status, and saved history. From the repository root, run the [local demo](../README.md#run-locally) to start both Go services and serve the production build.
 
