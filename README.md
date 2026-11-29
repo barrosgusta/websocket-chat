@@ -26,7 +26,7 @@ docker compose up --build -d
 ## Two-minute walkthrough
 
 1. Open two tabs and join as **Alice** and **Bob**. Each tab shows both names. Trying **Bob** in a third tab shows “Name taken.”
-2. Send “Hello, Bob” from Alice. Start typing a reply as Bob and check that Alice sees the typing indicator. Send the reply and check that it appears for Alice and the indicator clears.
+2. Send “Hello, Bob” from Alice. Start typing a reply as Bob and check that Alice sees the typing indicator. Use **Shift+Enter** to add a line and **Enter** to send. Check that the reply appears for Alice and the indicator clears.
 3. Select **Leave room** in Bob's tab and watch his name disappear from Alice's list. Join as Bob again and send another message. To see automatic reconnection, leave the tabs open, stop the demo, and start it again. The tabs show “Reconnecting…” until the gateway returns.
 4. Open a fresh tab to see saved messages before joining. Restart the demo and check that they still appear. You can also inspect the API with `curl -fsS http://127.0.0.1:8081/history`.
 

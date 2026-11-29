@@ -1,3 +1,4 @@
+import { ArrowRight } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useChatStore } from "../store/useChatStore";
 
@@ -22,10 +23,14 @@ export default function NameInput() {
         onChange={(event) => setName(event.target.value)}
         maxLength={20}
         autoComplete="off"
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? "join-error" : undefined}
         required
       />
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <button type="submit" className="button" disabled={!name.trim()}>Join room</button>
+      {error && <p id="join-error" className="form-error" role="alert">{error}</p>}
+      <button type="submit" className="button" disabled={!name.trim()}>
+        Join room <ArrowRight size={15} aria-hidden="true" />
+      </button>
     </form>
   );
 }

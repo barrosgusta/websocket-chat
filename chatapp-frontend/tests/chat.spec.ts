@@ -54,18 +54,28 @@ test("two sessions exchange messages, reconnect, and load saved history", async 
     await expect(online(bob, "Alice")).toBeVisible();
 
     await visitor.goto("/");
+    await visitor.keyboard.press("Tab");
+    const skip = visitor.getByRole("link", { name: "Skip to messages" });
+    await expect(skip).toBeFocused();
+    await skip.press("Enter");
+    await expect(visitor.getByRole("log", { name: "Messages" })).toBeFocused();
     await visitor.getByLabel("Display name").fill("Bob");
     await visitor.getByRole("button", { name: "Join room" }).click();
     await expect(visitor.getByRole("alert")).toHaveText("Name taken");
 
     const suffix = testInfo.repeatEachIndex ? ` (run ${testInfo.repeatEachIndex + 1})` : "";
     const first = "Hello, Bob. The gateway is ready." + suffix;
-    const second = "Hi, Alice. I can see us both online." + suffix;
+    const replyLine = "I can see us both online." + suffix;
+    const second = "Hi, Alice.\n" + replyLine;
     await send(alice, first);
     await expect(bob.getByText(first, { exact: true })).toBeVisible();
-    await composer(bob).fill(second);
+    await composer(bob).fill("Hi, Alice.");
     await expect(alice.getByText("Bob is typing…", { exact: true })).toBeVisible();
-    await bob.getByRole("button", { name: "Send", exact: true }).click();
+    await composer(bob).press("Shift+Enter");
+    await composer(bob).pressSequentially(replyLine);
+    await expect(composer(bob)).toHaveValue(second);
+    await expect(alice.getByText(second, { exact: true })).toHaveCount(0);
+    await composer(bob).press("Enter");
     await expect(alice.getByText(second, { exact: true })).toBeVisible();
     await expect(alice.getByText("Bob is typing…", { exact: true })).toBeHidden();
 
@@ -115,5 +125,45 @@ test("two sessions exchange messages, reconnect, and load saved history", async 
     await visitor.close();
     await bob.close();
     await alice.close();
+  }
+});
+
+test("keeps older messages in view until the reader jumps to the latest message", async ({ page, browser }, testInfo) => {
+  const earlier = Date.now() - 30 * 60_000;
+  const history = Array.from({ length: 26 }, (_, index) => ({
+    id: `older-message-${index}`,
+    user: index % 2 === 0 ? "Morgan" : "Casey",
+    text: `Earlier message ${index + 1}`,
+    timestamp: new Date(earlier + index * 60_000).toISOString(),
+  }));
+  await page.route(historyUrl, (route) => route.fulfill({ json: history }));
+  await page.routeWebSocket("**/ws", (socket) => {
+    const upstream = socket.connectToServer();
+    upstream.onMessage((message) => {
+      if (JSON.parse(message.toString()).type !== "HISTORY") socket.send(message);
+    });
+  });
+
+  const writer = await browser.newPage();
+  try {
+    await join(page, "Reader");
+    await join(writer, "Writer");
+    const transcript = page.getByRole("log", { name: "Messages" });
+    await expect(transcript.getByText("Earlier message 26", { exact: true })).toBeInViewport();
+    await transcript.evaluate((element) => { element.scrollTop = 0; });
+
+    const jump = page.getByRole("button", { name: "Jump to latest" });
+    await expect(jump).toBeVisible();
+    const latest = `A new message while the reader reviews history (run ${testInfo.repeatEachIndex + 1}).`;
+    await send(writer, latest);
+    await expect(transcript.getByText(latest, { exact: true })).toBeAttached();
+    await expect(transcript.getByText("Earlier message 1", { exact: true })).toBeInViewport();
+
+    await jump.click();
+    await expect(transcript.getByText(latest, { exact: true })).toBeInViewport();
+    await expect(transcript).toBeFocused();
+    await expect(jump).toBeHidden();
+  } finally {
+    await writer.close();
   }
 });
