@@ -40,3 +40,16 @@ If an existing installation still uses `chatapp-serviceaccount`, migrate the run
 1. Review and apply a targeted Terraform plan for `kubernetes_service_account_v1.runtime` and its dependencies. This creates the two accounts, their roles, and their policies while the old role is still available.
 2. Roll out both Helm charts and confirm that the deployments use the new accounts. Send a test message and confirm it appears in saved history.
 3. Review and apply a full Terraform plan to remove the old shared role and its policy attachments. Remove the former Kubernetes service account once no workloads use it.
+
+## Hosted recruiter demo
+
+The [demo image](../deploy/recruiter-demo/Dockerfile) packages the React frontend and both Go services. Caddy serves the frontend and proxies WebSockets and the read-only history endpoint through the same origin. The Go services bind to loopback and use local mode. The public room keeps the last 50 messages in temporary history that resets when the service restarts.
+
+Build and run the image from the repository root:
+
+```sh
+docker build -f deploy/recruiter-demo/Dockerfile -t relay-chat-demo .
+docker run --rm -p 127.0.0.1:10000:10000 -e RELAY_DEMO_ORIGIN=http://127.0.0.1:10000 relay-chat-demo
+```
+
+For a Render demo, create a separate Free web service from the public repository URL. Select the Docker runtime, use the repository root as the build context, set the Dockerfile path to `deploy/recruiter-demo/Dockerfile`, and set the health check path to `/health`. Render supplies `PORT` and `RENDER_EXTERNAL_URL`. The demo uses local storage and needs no AWS credentials.

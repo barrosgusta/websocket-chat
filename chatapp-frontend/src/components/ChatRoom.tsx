@@ -10,6 +10,7 @@ import { useChatWebSocket } from "../hooks/useChatWebSocket";
 import { useChatHistory } from "../hooks/useChatHistory";
 
 const WS_URL = import.meta.env.VITE_WS_URL || "ws://localhost:8080/ws";
+const hostedDemo = import.meta.env.VITE_HOSTED_DEMO === "true";
 const connectionLabel = {
   idle: "Guest",
   connecting: "Connecting…",
@@ -118,6 +119,9 @@ export default function ChatRoom() {
             {connectionLabel[connection]}
           </div>
         </header>
+        {hostedDemo && (
+          <p className="demo-notice">Shared demo room. Use a nickname and sample messages.</p>
+        )}
         {historyStatus === "unavailable" && (
           <p className="history-status" role="status">Saved history is temporarily unavailable.</p>
         )}

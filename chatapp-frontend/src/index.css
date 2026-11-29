@@ -279,13 +279,15 @@ button, input, textarea { font: inherit; }
 .connection--connecting, .connection--reconnecting { color: var(--accent); }
 .status-dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: currentColor; }
 
-.history-status {
+.history-status, .demo-notice {
   padding: 8px clamp(18px, 3.4vw, 42px);
   border-block-end: 1px solid var(--line);
   background: var(--soft);
-  color: var(--error);
   font-size: 13px;
 }
+
+.history-status { color: var(--error); }
+.demo-notice { color: var(--muted); }
 
 .transcript {
   flex: 1;
