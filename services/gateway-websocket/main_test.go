@@ -137,8 +137,15 @@ func TestMessagingPresenceAndReconnect(t *testing.T) {
 	readUntil(t, alice, func(msg OutgoingMessage) bool {
 		return msg.Type == "TYPING" && len(msg.Typing) == 0
 	})
+	send(t, alice, IncomingMessage{Type: "MESSAGE", Text: "Sent while Bob was offline"})
+	missed := readUntil(t, alice, func(msg OutgoingMessage) bool { return msg.Type == "MESSAGE" })
 	bob = dial(t, url)
-	setName(t, bob, "Bob")
+	send(t, bob, IncomingMessage{Type: "SET_NAME", Name: "Bob", Resume: true})
+	readUntil(t, bob, func(msg OutgoingMessage) bool { return msg.Type == "NAME_ACCEPTED" })
+	replay := readUntil(t, bob, func(msg OutgoingMessage) bool { return msg.Type == "HISTORY" })
+	if len(replay.History) != 3 || replay.History[2] != *missed.Message {
+		t.Fatalf("reconnect did not replay the missed message: %+v", replay.History)
+	}
 	waitForUsers(t, alice, "Alice", "Bob")
 
 	duplicate := dial(t, url)
@@ -159,7 +166,7 @@ func TestConcurrentChurnAndBroadcast(t *testing.T) {
 			for i := range 40 {
 				c := newClient()
 				hub.register(c)
-				hub.setName(c, fmt.Sprintf("Client-%d-%d", n, i))
+				hub.setName(c, fmt.Sprintf("Client-%d-%d", n, i), false)
 				hub.setTyping(c, true)
 				hub.message(c, "Test")
 				hub.unregister(c)
@@ -178,10 +185,10 @@ func TestSlowClientEvictionUpdatesPresence(t *testing.T) {
 	hub := newHub()
 	slow, fast := newClient(), newClient()
 	hub.register(slow)
-	hub.setName(slow, "Slow")
+	hub.setName(slow, "Slow", false)
 	hub.setTyping(slow, true)
 	hub.register(fast)
-	hub.setName(fast, "Fast")
+	hub.setName(fast, "Fast", false)
 	for len(fast.send) > 0 {
 		<-fast.send
 	}
@@ -207,7 +214,7 @@ func TestSlowClientEvictionUpdatesPresence(t *testing.T) {
 
 	reconnected := newClient()
 	hub.register(reconnected)
-	hub.setName(reconnected, "Slow")
+	hub.setName(reconnected, "Slow", false)
 	select {
 	case event := <-reconnected.send:
 		if event.Type != "NAME_ACCEPTED" {

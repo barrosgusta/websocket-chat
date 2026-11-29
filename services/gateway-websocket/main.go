@@ -94,7 +94,7 @@ func readPump(hub *Hub, c *Client, conn *websocket.Conn, producer sqs.Producer) 
 		}
 		switch in.Type {
 		case "SET_NAME":
-			hub.setName(c, in.Name)
+			hub.setName(c, in.Name, in.Resume)
 		case "MESSAGE":
 			if msg := hub.message(c, in.Text); msg != nil {
 				publish(producer, msg)

@@ -47,7 +47,7 @@ flowchart LR
 
 The gateway serializes membership changes and fan-out under one mutex. Each connection has a bounded outgoing queue and a dedicated writer. If its queue fills, the gateway evicts that client and updates presence for the remaining clients. Ping/pong and write deadlines handle stalled connections.
 
-Messages reach connected clients before storage completes. This keeps live delivery independent of history latency, and a failed publish can leave a gap in history. Local mode uses direct HTTP and a single file writer. AWS mode uses SQS for asynchronous processing, and the consumer deletes queue entries after a successful DynamoDB write. Display names are session labels. Presence and live broadcast are scoped to one gateway process.
+Messages reach connected clients before storage completes. This keeps live delivery independent of history latency, and a failed publish can leave a gap in saved history. The running gateway replays its last 50 messages when a client reconnects, and the client merges that replay and the saved history by message ID. After a gateway restart, catch-up uses the messages available from storage. Local mode uses direct HTTP and a single file writer. AWS mode uses SQS for asynchronous processing, and the consumer deletes queue entries after a successful DynamoDB write. Display names are session labels. Presence and live broadcast are scoped to one gateway process.
 
 See [deployment architecture and configuration](docs/deployment.md) for EKS, TLS endpoints, origin allowlists, and the manual AWS workflow.
 

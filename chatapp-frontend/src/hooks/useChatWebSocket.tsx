@@ -12,11 +12,12 @@ type Incoming =
   | { type: "NAME_REJECTED"; reason: string }
   | { type: "USER_LIST"; users?: string[] }
   | { type: "TYPING"; typing?: string[] }
+  | { type: "HISTORY"; history: Message[] }
   | { type: "MESSAGE"; message: Message };
 
 type Connection = "idle" | "connecting" | "connected" | "reconnecting";
 
-export function useChatWebSocket(wsUrl: string) {
+export function useChatWebSocket(wsUrl: string, refreshHistory: () => Promise<void>) {
   const socketRef = useRef<WebSocket | null>(null);
   const user = useChatStore((state) => state.user);
   const [session, setSession] = useState<{ user: typeof user; status: Connection }>();
@@ -26,11 +27,12 @@ export function useChatWebSocket(wsUrl: string) {
     if (!user) return;
     const { name } = user;
 
-    const { rejectName, setUsers, setTypingUsers, addMessage } =
+    const { rejectName, setUsers, setTypingUsers, addMessage, mergeMessages } =
       useChatStore.getState();
     let active = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let retryDelay = 1000;
+    let joined = false;
 
     function connect() {
       if (!active) return;
@@ -38,7 +40,7 @@ export function useChatWebSocket(wsUrl: string) {
       socketRef.current = socket;
 
       socket.onopen = () => {
-        if (active) socket.send(JSON.stringify({ type: "SET_NAME", name }));
+        if (active) socket.send(JSON.stringify({ type: "SET_NAME", name, resume: joined }));
       };
 
       socket.onmessage = (event) => {
@@ -52,8 +54,10 @@ export function useChatWebSocket(wsUrl: string) {
 
         switch (data.type) {
           case "NAME_ACCEPTED":
+            joined = true;
             retryDelay = 1000;
             setSession({ user, status: "connected" });
+            void refreshHistory();
             break;
           case "NAME_REJECTED":
             active = false;
@@ -65,6 +69,9 @@ export function useChatWebSocket(wsUrl: string) {
             break;
           case "MESSAGE":
             addMessage(data.message);
+            break;
+          case "HISTORY":
+            mergeMessages(data.history);
             break;
           case "TYPING":
             setTypingUsers(data.typing ?? []);
@@ -92,7 +99,7 @@ export function useChatWebSocket(wsUrl: string) {
       setUsers([]);
       setTypingUsers([]);
     };
-  }, [user, wsUrl]);
+  }, [user, wsUrl, refreshHistory]);
 
   function send(msg: Outgoing) {
     const socket = socketRef.current;
