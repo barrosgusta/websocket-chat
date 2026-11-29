@@ -1,19 +1,22 @@
-// src/components/UserList.tsx
 import { useChatStore } from "../store/useChatStore";
-export default function UserList() {
-  const users = useChatStore((s) => s.users);
-  const current = useChatStore((s) => s.user)?.name;
+
+export default function UserList({ connected }: { connected: boolean }) {
+  const users = useChatStore((state) => state.users);
+  const current = useChatStore((state) => state.user)?.name;
+
+  if (!users.length) {
+    return <p className="empty-presence">{connected ? "Waiting for presence…" : "Join the room to see who's online."}</p>;
+  }
+
   return (
-    <div className="border-b pb-2 mb-2 flex flex-wrap gap-2">
-      <span className="font-bold mr-2">Online users:</span>
-      {users.map((u) => (
-        <span
-          key={u.name}
-          className={u.name === current ? "font-bold text-blue-600" : ""}
-        >
-          {u.name}
-        </span>
+    <ul className="member-list">
+      {users.map(({ name }) => (
+        <li key={name}>
+          <span className="avatar avatar--online" aria-hidden="true">{[...name][0]?.toUpperCase()}</span>
+          <span className="member-name">{name}</span>
+          {name === current && <span className="member-self">You</span>}
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }

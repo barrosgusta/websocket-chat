@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  go-race:
+    name: Go race tests
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [gateway-websocket, chat-message-service]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: services/${{ matrix.service }}/go.mod
+          cache-dependency-path: services/${{ matrix.service }}/go.sum
+      - run: go test -race -timeout=60s ./...
+
+  frontend:
+    name: Frontend build and browser test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chatapp-frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: chatapp-frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: chatapp-frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: services/gateway-websocket/go.mod
+          cache-dependency-path: services/*/go.sum
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+
+  compose:
+    name: Docker Compose persistence
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: chatapp-frontend/.nvmrc
+      - name: Send a message through the containerized gateway
+        run: |
+          docker compose up --build --detach
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8081/health
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/health
+          node --input-type=module <<'JS'
+          import { setTimeout as delay } from "node:timers/promises";
+          const socket = new WebSocket("ws://127.0.0.1:8080/ws");
+          await new Promise((resolve, reject) => {
+            socket.onopen = resolve;
+            socket.onerror = reject;
+          });
+          socket.send(JSON.stringify({ type: "SET_NAME", name: "Compose" }));
+          socket.send(JSON.stringify({ type: "MESSAGE", text: "compose-persistence-check" }));
+          try {
+            for (let attempt = 0; attempt < 50; attempt++) {
+              const messages = await (await fetch("http://127.0.0.1:8081/history")).json();
+              if (messages.some(m => m.user === "Compose" && m.text === "compose-persistence-check")) break;
+              if (attempt === 49) throw new Error("Gateway message missing from history");
+              await delay(200);
+            }
+          } finally {
+            socket.close();
+          }
+          JS
+      - name: Verify the saved message after recreating the containers
+        run: |
+          docker compose down
+          docker compose up --detach
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8081/history |
+            jq -e 'any(.[]; .user == "Compose" and .text == "compose-persistence-check")'
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down --volumes

@@ -1,54 +1,40 @@
-import { useChatStore } from "./store/useChatStore";
-import NameInput from "./components/NameInput";
+import { MessagesSquare } from "lucide-react";
+import { useEffect, useState } from "react";
 import ChatRoom from "./components/ChatRoom";
-import { useEffect } from "react";
-import axios from "axios";
+import { useChatStore } from "./store/useChatStore";
 import type { Message } from "./types";
-import { Card } from "./components/ui/card";
-import { ThemeProvider } from "./components/ThemeProvider";
+
+const historyUrl = import.meta.env.VITE_CHAT_SERVICE_URL || "http://localhost:8081";
 
 export default function App() {
-  const user = useChatStore((s) => s.user);
+  const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "unavailable">("loading");
 
-  const messages = useChatStore((s) => s.messages);
-  console.log("Messages in store:", messages);
   useEffect(() => {
-    if (!messages || messages.length === 0) {
-      console.log("Fetching messages from server...");
-      axios
-        .get(`${import.meta.env.VITE_CHAT_SERVICE_URL}/history`)
-        .then((response) => {
-          console.log("Messages fetched from server:", response.data);
-          if (Array.isArray(response.data)) {
-            const messages = response.data.map((msg) => ({
-              id: msg.id,
-              user: msg.user,
-              text: msg.text,
-              timestamp: msg.timestamp,
-            }));
-            console.log("Fetched messages:", messages);
-            messages.forEach((msg: Message) => {
-              useChatStore.getState().addMessage(msg);
-            });
-            console.log("Messages loaded:", messages);
-          }
-        })
-        .catch((error) => {
-          console.error("Failed to fetch messages:", error);
-          useChatStore.getState().setError("Failed to load messages.");
-        });
-    }
+    const controller = new AbortController();
+    fetch(`${historyUrl}/history`, { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error("History request failed");
+        return response.json() as Promise<Message[]>;
+      })
+      .then((messages) => {
+        if (!controller.signal.aborted) {
+          messages?.forEach(useChatStore.getState().addMessage);
+          setHistoryStatus("ready");
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setHistoryStatus("unavailable");
+      });
+    return () => controller.abort();
   }, []);
 
-  console.log("Current user:", user);
   return (
-    <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
-      <div className="min-h-screen min-w-screen px-3 py-4 xl:px-80 xl:py-10 flex items-center justify-center">
-        <Card className="w-full p-4">
-          {!user && <NameInput />}
-          <ChatRoom />
-        </Card>
-      </div>
-    </ThemeProvider>
+    <main className="workspace">
+      <header className="workspace-header">
+        <div className="brand-icon"><MessagesSquare size={21} aria-hidden="true" /></div>
+        <h1>ChatApp</h1>
+      </header>
+      <ChatRoom historyStatus={historyStatus} />
+    </main>
   );
 }

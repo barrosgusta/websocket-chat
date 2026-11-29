@@ -1,114 +1,107 @@
-// src/hooks/useChatWebSocket.ts
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useChatStore } from "../store/useChatStore";
+import type { Message } from "../types";
 
 type Outgoing =
-  | { type: "SET_NAME"; name: string }
   | { type: "MESSAGE"; text: string }
   | { type: "TYPING_START" }
   | { type: "TYPING_STOP" };
 
-export function useChatWebSocket(wsUrl: string) {
-  const wsRef = useRef<WebSocket | null>(null);
+type Incoming =
+  | { type: "NAME_ACCEPTED" }
+  | { type: "NAME_REJECTED"; reason: string }
+  | { type: "USER_LIST"; users?: string[] }
+  | { type: "TYPING"; typing?: string[] }
+  | { type: "MESSAGE"; message: Message };
 
-  // Zustand actions/state
-  const {
-    setUser,
-    setUsers,
-    addMessage,
-    setTypingUsers,
-    setError,
-    // reset,
-    user,
-  } = useChatStore();
+type Connection = "idle" | "connecting" | "connected" | "reconnecting";
+
+export function useChatWebSocket(wsUrl: string) {
+  const socketRef = useRef<WebSocket | null>(null);
+  const user = useChatStore((state) => state.user);
+  const [session, setSession] = useState<{ user: typeof user; status: Connection }>();
+  const connection = user ? (session?.user === user ? session.status : "connecting") : "idle";
 
   useEffect(() => {
-    // Only connect if user exists
-    if (!user) {
-      // Optional: cleanup any previous ws on logout
-      wsRef.current?.close();
-      return;
+    if (!user) return;
+    const { name } = user;
+
+    const { rejectName, setUsers, setTypingUsers, addMessage } =
+      useChatStore.getState();
+    let active = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let retryDelay = 1000;
+
+    function connect() {
+      if (!active) return;
+      const socket = new WebSocket(wsUrl);
+      socketRef.current = socket;
+
+      socket.onopen = () => {
+        if (active) socket.send(JSON.stringify({ type: "SET_NAME", name }));
+      };
+
+      socket.onmessage = (event) => {
+        if (!active) return;
+        let data: Incoming;
+        try {
+          data = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+
+        switch (data.type) {
+          case "NAME_ACCEPTED":
+            retryDelay = 1000;
+            setSession({ user, status: "connected" });
+            break;
+          case "NAME_REJECTED":
+            active = false;
+            rejectName(data.reason);
+            socket.close();
+            break;
+          case "USER_LIST":
+            setUsers((data.users ?? []).map((name) => ({ name })));
+            break;
+          case "MESSAGE":
+            addMessage(data.message);
+            break;
+          case "TYPING":
+            setTypingUsers(data.typing ?? []);
+            break;
+        }
+      };
+
+      socket.onclose = () => {
+        if (!active) return;
+        socketRef.current = null;
+        setUsers([]);
+        setTypingUsers([]);
+        setSession({ user, status: "reconnecting" });
+        retry = setTimeout(connect, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 8000);
+      };
     }
 
-    console.log("Connecting WebSocket for user:", user.name);
-    // Create new WebSocket connection
-    wsRef.current = new WebSocket(wsUrl);
-    console.log("WebSocket created:", wsRef.current);
-    wsRef.current.onopen = () => {
-      console.log("WebSocket opened, sending SET_NAME:", user.name);
-      wsRef.current?.send(
-        JSON.stringify({ type: "SET_NAME", name: user.name })
-      );
-    };
-
-    wsRef.current.onmessage = (event) => {
-      console.log("WebSocket message received:", event.data);
-      let data;
-      try {
-        data = JSON.parse(event.data);
-      } catch (e) {
-        console.error("Malformed WebSocket message:", event.data);
-        return;
-      }
-
-      switch (data.type) {
-        case "NAME_ACCEPTED":
-          setError(null);
-          break;
-        case "NAME_REJECTED":
-          setUser(null); // Return to name input
-          setError(data.reason || "Name rejected. Try another.");
-          break;
-        case "USER_LIST":
-          setUsers((data.users || []).map((name: string) => ({ name })));
-          break;
-        case "MESSAGE":
-          if (data.message) addMessage(data.message);
-          break;
-        case "TYPING":
-          console.log("Typing event received:", data);
-          setTypingUsers(data.typing || []);
-          break;
-        default:
-          console.warn("Unknown WS message type:", data);
-          break;
-      }
-    };
-
-    wsRef.current.onerror = (err) => {
-      console.error("WebSocket error:", err);
-      setError("WebSocket error. Check your connection.");
-      // reset();
-    };
-
-    wsRef.current.onclose = () => {
-      console.warn("WebSocket closed");
-      setTypingUsers([]);
-      setUsers([]);
-      // setError("Disconnected from server.");
-      // reset();
-    };
-
-    // Cleanup on unmount or user logout/change
+    connect();
     return () => {
-      wsRef.current?.close();
+      active = false;
+      clearTimeout(retry);
+      socketRef.current?.close();
+      socketRef.current = null;
+      setUsers([]);
+      setTypingUsers([]);
     };
+  }, [user, wsUrl]);
 
-    // Only rerun effect when username or URL changes
-    // eslint-disable-next-line
-  }, [user?.name, wsUrl]);
-
-  // Send message over WebSocket if ready
-  const send = (msg: Outgoing) => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify(msg));
-    } else {
-      console.warn(
-        "Tried to send WebSocket message before connection was open",
-        msg
-      );
+  function send(msg: Outgoing) {
+    const socket = socketRef.current;
+    if (connection === "connected" && socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify(msg));
+      return true;
     }
-  };
+    return false;
+  }
 
-  return { send };
+  return { send, connection };
 }

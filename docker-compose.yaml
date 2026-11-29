@@ -2,13 +2,24 @@ services:
   gateway-websocket:
     build: ./services/gateway-websocket
     ports:
-      - "8080:8080"
-    env_file:
-      - .env
+      - "127.0.0.1:8080:8080"
+    environment:
+      CHAT_MODE: local
+      LISTEN_ADDR: ":8080"
+      LOCAL_MESSAGE_SERVICE_URL: http://chat-message-service:8081
+    depends_on:
+      - chat-message-service
 
   chat-message-service:
     build: ./services/chat-message-service
     ports:
-      - "8081:8081"
-    env_file:
-      - .env
+      - "127.0.0.1:8081:8081"
+    environment:
+      CHAT_MODE: local
+      LISTEN_ADDR: ":8081"
+      CHAT_HISTORY_FILE: /data/history.json
+    volumes:
+      - chat-history:/data
+
+volumes:
+  chat-history:

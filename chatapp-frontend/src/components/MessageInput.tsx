@@ -1,54 +1,47 @@
-// src/components/MessageInput.tsx
-import { useState } from "react";
-import { Button } from "./ui/button";
-import { Input } from "./ui/input";
+import { Send } from "lucide-react";
+import { useState, type FormEvent } from "react";
 
 type Props = {
-  onSend: (msg: string) => void;
-  onTypingStart?: () => void;
-  onTypingStop?: () => void;
-  disabled?: boolean;
-  placeholder?: string;
+  onSend: (message: string) => boolean;
+  onTypingStart: () => void;
+  onTypingStop: () => void;
+  disabled: boolean;
+  placeholder: string;
 };
 
 export default function MessageInput({
-  onSend,
-  onTypingStart,
-  onTypingStop,
-  disabled,
-  placeholder,
+  onSend, onTypingStart, onTypingStop, disabled, placeholder,
 }: Props) {
-  const [msg, setMsg] = useState("");
+  const [message, setMessage] = useState("");
 
-  function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
-    setMsg(e.target.value);
-    if (e.target.value && onTypingStart) onTypingStart();
-    if (!e.target.value && onTypingStop) onTypingStop();
-  }
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (msg.trim()) {
-      onSend(msg.trim());
-      setMsg("");
-      if (onTypingStop) onTypingStop();
-    }
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = message.trim();
+    if (disabled || !text || !onSend(text)) return;
+    setMessage("");
+    onTypingStop();
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex gap-2 mt-2">
-      <Input
-        // className="flex-1 border rounded px-2 py-1"
-        value={msg}
-        onChange={handleChange}
-        placeholder={placeholder || "Type a message…"}
+    <form className="composer" onSubmit={handleSubmit}>
+      <input
+        className="field"
+        aria-label="Message"
+        value={message}
+        onChange={(event) => {
+          setMessage(event.target.value);
+          if (event.target.value) onTypingStart();
+          else onTypingStop();
+        }}
+        placeholder={placeholder}
         maxLength={256}
-        autoFocus
         disabled={disabled}
+        autoComplete="off"
       />
-      <Button type="submit" disabled={disabled || !msg.trim()}>
+      <button className="button" type="submit" disabled={disabled || !message.trim()}>
+        <Send size={16} aria-hidden="true" />
         Send
-      </Button>
+      </button>
     </form>
   );
 }

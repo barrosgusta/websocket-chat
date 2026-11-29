@@ -1,7 +1,7 @@
 import { create } from "zustand";
+import type { Message } from "../types";
 
 type User = { name: string };
-type Message = { id: string; user: string; text: string; timestamp: string };
 
 interface ChatState {
   user: User | null;
@@ -9,12 +9,12 @@ interface ChatState {
   messages: Message[];
   typingUsers: string[];
   error: string | null;
-  setUser: (user: User | null) => void;
+  join: (name: string) => void;
+  leave: () => void;
+  rejectName: (reason: string) => void;
   setUsers: (users: User[]) => void;
-  addMessage: (msg: Message) => void;
+  addMessage: (message: Message) => void;
   setTypingUsers: (names: string[]) => void;
-  setError: (err: string | null) => void;
-  reset: () => void;
 }
 
 export const useChatStore = create<ChatState>((set) => ({
@@ -23,24 +23,16 @@ export const useChatStore = create<ChatState>((set) => ({
   messages: [],
   typingUsers: [],
   error: null,
-  setUser: (user) => set({ user }),
+  join: (name) => set({ user: { name }, error: null }),
+  leave: () => set({ user: null, users: [], typingUsers: [], error: null }),
+  rejectName: (reason) => set({ user: null, users: [], typingUsers: [], error: reason }),
   setUsers: (users) => set({ users }),
-  addMessage: (msg) =>
+  addMessage: (message) =>
     set((state) => {
-      // Prevent duplicate messages by id
-      if (state.messages.some((m) => m.id === msg.id)) {
-        return state;
-      }
-      return { messages: [...state.messages, msg] };
+      if (state.messages.some(({ id }) => id === message.id)) return state;
+      const messages = [...state.messages, message];
+      messages.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+      return { messages };
     }),
   setTypingUsers: (names) => set({ typingUsers: names }),
-  setError: (err) => set({ error: err }),
-  reset: () =>
-    set({
-      user: null,
-      users: [],
-      messages: [],
-      typingUsers: [],
-      error: null,
-    }),
 }));
