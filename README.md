@@ -1,8 +1,10 @@
 # Relay Chat
 
-A real-time chat built with Go, WebSockets, and React. Two browser sessions share messages, typing indicators, and presence. A second Go service keeps the conversation available after a restart. The local demo runs without an AWS account.
+A real-time chat built with Go, WebSockets, and React. Two browser sessions share messages, typing indicators, and presence. A second Go service stores recent messages. The local demo runs without an AWS account.
 
-![Alice's chat window shows an exchange with Bob and both names in the online list](docs/chatapp-demo.png)
+[Open the live demo](https://relay-chat-demo.onrender.com/). Open it in two tabs and join with different nicknames to exchange sample messages. The free instance can take a moment to wake up, and its history resets when it restarts.
+
+![Desktop chat with two messages and the online member list](docs/chatapp-demo.png)
 
 [Watch two clients exchange messages](docs/chatapp-walkthrough.gif) · [View the mobile layout](docs/chatapp-mobile.png) · [Explore the architecture](#architecture)
 
@@ -27,8 +29,8 @@ docker compose up --build -d
 
 1. Open two tabs and join as **Alice** and **Bob**. Each tab shows both names. Trying **Bob** in a third tab shows “Name taken.”
 2. Send “Hello, Bob” from Alice. Start typing a reply as Bob and check that Alice sees the typing indicator. Use **Shift+Enter** to add a line and **Enter** to send. Check that the reply appears for Alice and the indicator clears.
-3. Select **Leave room** in Bob's tab and watch his name disappear from Alice's list. Join as Bob again and send another message. To see automatic reconnection, leave the tabs open, stop the demo, and start it again. The tabs show “Reconnecting…” until the gateway returns.
-4. Open a fresh tab to see saved messages before joining. Restart the demo and check that they still appear. You can also inspect the API with `curl -fsS http://127.0.0.1:8081/history`.
+3. Select **Leave room** in Bob's tab and watch his name disappear from Alice's list. Join as Bob again and send another message. To see automatic reconnection in the local demo, leave the tabs open, stop the demo, and start it again. The tabs show “Reconnecting…” until the gateway returns.
+4. Open a fresh tab to see saved messages before joining. In the local demo, restart the services to check that the messages persist. You can also inspect the local API with `curl -fsS http://127.0.0.1:8081/history`.
 
 Local history keeps up to 50 messages in `.chatapp/history.json`. Set `CHAT_HISTORY_FILE` to an absolute path to use a separate file. Compose stores the file in the `chat-history` volume, which persists across `docker compose down` and `up`.
 
