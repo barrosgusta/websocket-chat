@@ -1,10 +1,10 @@
 # ChatApp
 
-A single-room chat with a React client and two Go services. The WebSocket gateway handles live messages, display names, presence, and typing. The message service serves history. The local demo runs both services without cloud credentials.
+A real-time chat built with Go, WebSockets, and React. Two browser sessions share messages, typing indicators, and presence. A second Go service keeps the conversation available after a restart. The local demo runs without an AWS account.
 
 ![Alice's chat window shows an exchange with Bob and both names in the online list](docs/chatapp-demo.png)
 
-[Compact layout in dark mode](docs/chatapp-mobile.png)
+[Watch two clients exchange messages](docs/chatapp-walkthrough.gif) · [View the mobile layout](docs/chatapp-mobile.png) · [Explore the architecture](#architecture)
 
 ## Run locally
 

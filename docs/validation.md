@@ -1,8 +1,8 @@
 # Validation
 
-## Baseline on `main`
+## Original implementation at `242c38a`
 
-Cloned the private repository with `gh repo clone barrosgusta/chatapp` and confirmed GitHub's default branch at `242c38ac233ae65a6d86f9be318a2b6a6cb9a2d9`.
+These results describe the implementation before the rebuild in [PR #1](https://github.com/barrosgusta/chatapp/pull/1).
 
 | Check | Result |
 | --- | --- |
@@ -11,7 +11,7 @@ Cloned the private repository with `gh repo clone barrosgusta/chatapp` and confi
 | Frontend `npm ci` | Failed with `EUSAGE`. The lockfile lacked platform packages for SWC, Tailwind, esbuild, Lightning CSS, and Rollup. |
 | Frontend `npm install && npm run build` | Passed after npm repaired the local lockfile. |
 | WebSocket upgrade with `Origin: https://untrusted.example` | The locally started baseline returned HTTP 101. |
-| `git show main:.github/workflows/ci-cd.yaml` | The PR trigger could reach AWS credential setup, image pushes, S3 sync, Terraform init and plan, and the Helm job. Terraform apply alone had a push-to-main guard. Verified by workflow inspection. |
+| `git show 242c38a:.github/workflows/ci-cd.yaml` | The PR trigger could reach AWS credential setup, image pushes, S3 sync, Terraform init and plan, and the Helm job. Terraform apply alone had a push-to-main guard. Verified by workflow inspection. |
 
 ## Feature branch
 
