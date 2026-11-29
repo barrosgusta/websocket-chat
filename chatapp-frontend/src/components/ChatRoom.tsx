@@ -53,6 +53,11 @@ export default function ChatRoom() {
     return true;
   }
 
+  function handleLeave() {
+    send({ type: "LEAVE" });
+    leave();
+  }
+
   function handleTypingStart() {
     if (!typingTimeout.current) send({ type: "TYPING_START" });
     clearTimeout(typingTimeout.current);
@@ -100,7 +105,7 @@ export default function ChatRoom() {
         </div>
         <div className={user ? "sidebar-session sidebar-session--joined" : "sidebar-session"}>
           {user ? (
-            <button type="button" className="button button--secondary" onClick={leave}>
+            <button type="button" className="button button--secondary" onClick={handleLeave}>
               <LogOut size={15} aria-hidden="true" />
               Leave room
             </button>

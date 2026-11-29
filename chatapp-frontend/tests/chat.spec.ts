@@ -39,10 +39,16 @@ test("two sessions exchange messages, reconnect, and load saved history", async 
 
   await bob.addInitScript(() => {
     const BrowserWebSocket = window.WebSocket;
+    let suppressClientClose = false;
+    window.addEventListener("test:suppress-client-close", () => { suppressClientClose = true; }, { once: true });
     window.WebSocket = class extends BrowserWebSocket {
       constructor(...args: ConstructorParameters<typeof BrowserWebSocket>) {
         super(...args);
         window.addEventListener("test:disconnect", () => this.close(1000), { once: true });
+      }
+
+      override close(...args: Parameters<WebSocket["close"]>) {
+        if (!suppressClientClose) super.close(...args);
       }
     };
   });
@@ -107,6 +113,7 @@ test("two sessions exchange messages, reconnect, and load saved history", async 
     await send(bob, third);
     await expect(alice.getByText(third, { exact: true })).toBeVisible();
 
+    await bob.evaluate(() => window.dispatchEvent(new Event("test:suppress-client-close")));
     await bob.getByRole("button", { name: "Leave room" }).click();
     await expect(online(alice, "Bob")).toBeHidden();
     await expect(composer(bob)).toBeDisabled();

@@ -4,6 +4,7 @@ import type { Message } from "../types";
 
 type Outgoing =
   | { type: "MESSAGE"; text: string }
+  | { type: "LEAVE" }
   | { type: "TYPING_START" }
   | { type: "TYPING_STOP" };
 
