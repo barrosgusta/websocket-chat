@@ -12,7 +12,7 @@ spec:
       labels:
         app: chat-message-service
     spec:
-      serviceAccountName: chatapp-serviceaccount
+      serviceAccountName: {{ .Chart.Name }}
       containers:
         - name: chat-message-service
           image: {{ .Values.image.repository }}:{{ .Values.image.tag }}

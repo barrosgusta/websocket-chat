@@ -21,7 +21,3 @@
     - name: Deploy chat-message-service with Helm
       shell: |
         helm upgrade --install chat-message-service ../../deploy/helm/chat-message-service
-
-    - name: Apply ServiceAccount manifest
-      shell: |
-        kubectl apply -f ../../k8s/serviceaccount-chatapp.yaml

@@ -12,7 +12,7 @@ spec:
       labels:
         app: gateway-websocket
     spec:
-      serviceAccountName: chatapp-serviceaccount
+      serviceAccountName: {{ .Chart.Name }}
       containers:
         - name: gateway-websocket
           image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
